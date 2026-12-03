@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use rls2fga::parity::Database;
-use rlsish::parity::Contradiction;
+use rlsish::parity::{Contradiction, Replay};
 use serde_json::Value;
 use sql_traits::parity::{
     Case, Engine, Fixture, Recorded, RecordedAnswer, Shape, Table, Write, fixtures, identifier,
@@ -194,8 +194,7 @@ fn measure_fixture(
         &deployment,
         live.answer.iter().map(rlsish::parity::Probe::from),
         database.connection(),
-    )
-    .with_context(|| format!("Replaying rlsish for {}", case.name))?;
+    )?;
     database.cleanup()?;
     fixture.recorded = live;
     for discrepancy in fixture
@@ -210,12 +209,9 @@ fn measure_fixture(
     {
         measurements.errors.push(discrepancy.to_string());
     }
-    measurements.errors.extend(
-        rlsish
-            .contradictions
-            .iter()
-            .map(|found| contradiction(&fixture.case.name, found)),
-    );
+    measurements
+        .errors
+        .extend(contradictions(&fixture.case.name, &rlsish));
     let acceptance = Acceptance {
         case: fixture.case.name.clone(),
         sqlite: replay.refusal,
@@ -245,18 +241,23 @@ fn measure_fixture(
     Ok(())
 }
 
-/// Describe a probe rlsish settles otherwise than its residual SQL answers on PostgreSQL.
-fn contradiction(case: &str, contradiction: &Contradiction) -> String {
-    let Contradiction {
-        probe,
-        local,
-        residual,
-    } = contradiction;
-    format!(
-        "{case}: rlsish settles {local:?} where its residual answers {residual:?} on PostgreSQL, \
-         for {} on {} by `{}`",
-        probe.caller, probe.row, probe.statement
-    )
+/// Describe every probe rlsish settles otherwise than its residual SQL answers on PostgreSQL.
+fn contradictions<'replay>(
+    case: &'replay str,
+    replay: &'replay Replay,
+) -> impl Iterator<Item = String> + 'replay {
+    replay.contradictions.iter().map(move |contradiction| {
+        let Contradiction {
+            probe,
+            local,
+            residual,
+        } = contradiction;
+        format!(
+            "{case}: rlsish settles {local:?} where its residual answers {residual:?} on \
+             PostgreSQL, for {} on {} by `{}`",
+            probe.caller, probe.row, probe.statement
+        )
+    })
 }
 
 /// Measure each caller's statements against the live PostgreSQL oracle.
@@ -401,5 +402,40 @@ mod tests {
             visibility(&Err(anyhow::anyhow!("denied")), "1"),
             Answer::Error("denied".into())
         );
+    }
+
+    /// Every contradiction rlsish reports becomes a failure naming its case, probe and both
+    /// answers.
+    #[test]
+    fn contradictions_are_failures() {
+        let probe = rlsish::parity::Probe {
+            caller: "alice".into(),
+            row: "docs:1".into(),
+            statement: "SELECT id FROM docs".into(),
+        };
+        let mut replay = Replay {
+            refusal: None,
+            answers: Vec::new(),
+            settled: 1,
+            contradictions: Vec::new(),
+        };
+        assert_eq!(contradictions("fixture", &replay).count(), 0);
+        replay.contradictions.push(Contradiction {
+            probe,
+            local: rlsish::Answer::Allowed,
+            residual: rlsish::Answer::Raised("42501".into()),
+        });
+        let failures: Vec<_> = contradictions("fixture", &replay).collect();
+        assert_eq!(failures.len(), 1);
+        for witness in [
+            "fixture",
+            "alice",
+            "docs:1",
+            "`SELECT id FROM docs`",
+            "Allowed",
+            "Raised(\"42501\")",
+        ] {
+            assert!(failures[0].contains(witness), "{}", failures[0]);
+        }
     }
 }
