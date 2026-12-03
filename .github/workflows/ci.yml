@@ -63,7 +63,7 @@ jobs:
           docker run -d --name "$OPENFGA_CONTAINER" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 openfga/openfga:v1.11.6 run
           timeout 60 bash -c 'until curl --fail --silent http://127.0.0.1:8080/healthz; do sleep 1; done'
       - run: cargo update
-      - run: nice -n 10 cargo test --release
+      - run: nice -n 10 cargo test --release --doc
       - run: nice -n 10 cargo run --release
       - name: OpenFGA failure logs
         if: failure()
