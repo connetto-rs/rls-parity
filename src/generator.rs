@@ -693,7 +693,7 @@ impl Write {
     }
 }
 
-/// Measure one draft on the three engines, failing on any discrepancy.
+/// Measure one draft on every engine, failing on any discrepancy.
 fn check(
     draft: &Draft,
     disabled: &BTreeSet<Construct>,

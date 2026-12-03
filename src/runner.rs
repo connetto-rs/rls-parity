@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use rls2fga::parity::Database;
+use rlsish::parity::Contradiction;
 use serde_json::Value;
 use sql_traits::parity::{
     Case, Engine, Fixture, Recorded, RecordedAnswer, Shape, Table, Write, fixtures, identifier,
@@ -57,7 +58,7 @@ pub fn read_known(path: &Path) -> std::result::Result<KnownList, RunError> {
     })
 }
 
-/// Collect live three-engine observations independently of the known list.
+/// Collect live observations of every engine independently of the known list.
 ///
 /// # Errors
 /// Returns the case path and cause for invalid fixtures or engine setup failures.
@@ -188,6 +189,13 @@ fn measure_fixture(
         &mut database,
         openfga_url,
     ))?;
+    let rlsish = rlsish::parity::replay(
+        case,
+        &deployment,
+        live.answer.iter().map(rlsish::parity::Probe::from),
+        database.connection(),
+    )
+    .with_context(|| format!("Replaying rlsish for {}", case.name))?;
     database.cleanup()?;
     fixture.recorded = live;
     for discrepancy in fixture
@@ -198,20 +206,29 @@ fn measure_fixture(
             openfga.refusal.as_deref(),
             &openfga.answers,
         ))
+        .chain(fixture.judge(Engine::Rlsish, rlsish.refusal.as_deref(), &rlsish.answers))
     {
         measurements.errors.push(discrepancy.to_string());
     }
+    measurements.errors.extend(
+        rlsish
+            .contradictions
+            .iter()
+            .map(|found| contradiction(&fixture.case.name, found)),
+    );
     let acceptance = Acceptance {
         case: fixture.case.name.clone(),
         sqlite: replay.refusal,
         openfga: openfga.refusal,
+        rlsish: rlsish.refusal,
     };
-    for ((recorded, sqlite), openfga) in fixture
+    for (((recorded, sqlite), openfga), rlsish) in fixture
         .recorded
         .answer
         .into_iter()
         .zip(replay.answers)
         .zip(openfga.answers)
+        .zip(rlsish.answers)
     {
         measurements.observations.push(Observation {
             case: fixture.case.name.clone(),
@@ -221,10 +238,25 @@ fn measure_fixture(
             postgres: recorded.postgres,
             sqlite: sqlite.answer,
             openfga: openfga.answer,
+            rlsish: rlsish.answer,
         });
     }
     measurements.acceptances.push(acceptance);
     Ok(())
+}
+
+/// Describe a probe rlsish settles otherwise than its residual SQL answers on PostgreSQL.
+fn contradiction(case: &str, contradiction: &Contradiction) -> String {
+    let Contradiction {
+        probe,
+        local,
+        residual,
+    } = contradiction;
+    format!(
+        "{case}: rlsish settles {local:?} where its residual answers {residual:?} on PostgreSQL, \
+         for {} on {} by `{}`",
+        probe.caller, probe.row, probe.statement
+    )
 }
 
 /// Measure each caller's statements against the live PostgreSQL oracle.
