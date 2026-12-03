@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use rls2fga::parity::Database;
-use rlsish::parity::{Contradiction, Replay};
+use rlsish::parity::{Contradiction, Replay, Uncovered};
 use serde_json::Value;
 use sql_traits::parity::{
     Case, Engine, Fixture, Recorded, RecordedAnswer, Shape, Table, Write, fixtures, identifier,
@@ -195,6 +195,8 @@ fn measure_fixture(
         live.answer.iter().map(rlsish::parity::Probe::from),
         database.connection(),
     )?;
+    let flips = rlsish::parity::flips(case, &deployment, database.connection())
+        .with_context(|| format!("Checking rlsish's reads against deletions in {}", case.name))?;
     database.cleanup()?;
     fixture.recorded = live;
     for discrepancy in fixture
@@ -212,6 +214,9 @@ fn measure_fixture(
     measurements
         .errors
         .extend(contradictions(&fixture.case.name, &rlsish));
+    measurements
+        .errors
+        .extend(uncovered(&fixture.case.name, &flips.uncovered));
     let acceptance = Acceptance {
         case: fixture.case.name.clone(),
         sqlite: replay.refusal,
@@ -256,6 +261,25 @@ fn contradictions<'replay>(
             "{case}: rlsish settles {local:?} where its residual answers {residual:?} on \
              PostgreSQL, for {} on {} by `{}`",
             probe.caller, probe.row, probe.statement
+        )
+    })
+}
+
+/// Describe every change in a caller's view that no read rlsish lists concerns.
+fn uncovered<'flips>(
+    case: &'flips str,
+    uncovered: &'flips [Uncovered],
+) -> impl Iterator<Item = String> + 'flips {
+    uncovered.iter().map(move |uncovered| {
+        let Uncovered {
+            caller,
+            deleted_from,
+            deleted,
+            table,
+        } = uncovered;
+        format!(
+            "{case}: deleting {deleted} from {deleted_from} changes what {caller} sees in \
+             {table}, and no read rlsish lists concerns it"
         )
     })
 }
@@ -434,6 +458,30 @@ mod tests {
             "`SELECT id FROM docs`",
             "Allowed",
             "Raised(\"42501\")",
+        ] {
+            assert!(failures[0].contains(witness), "{}", failures[0]);
+        }
+    }
+
+    /// Every change rlsish's reads leave uncovered becomes a failure naming its case, caller,
+    /// deleted row and its table, and the table whose view changed.
+    #[test]
+    fn uncovered_flips_are_failures() {
+        assert_eq!(uncovered("fixture", &[]).count(), 0);
+        let flip = Uncovered {
+            caller: "alice".into(),
+            deleted_from: "members".into(),
+            deleted: r#"{"id": 1, "team": 2}"#.into(),
+            table: "docs".into(),
+        };
+        let failures: Vec<_> = uncovered("fixture", std::slice::from_ref(&flip)).collect();
+        assert_eq!(failures.len(), 1);
+        for witness in [
+            "fixture",
+            "alice",
+            "from members",
+            r#"{"id": 1, "team": 2}"#,
+            "in docs",
         ] {
             assert!(failures[0].contains(witness), "{}", failures[0]);
         }
