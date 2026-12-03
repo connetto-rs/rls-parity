@@ -6,7 +6,7 @@ use rls_parity::{
 };
 use sql_traits::parity::{Case, CaseKnown, Engine, EngineAnswer, Recorded, fixtures};
 
-/// Embedded oracles match PostgreSQL and both engines satisfy shared judgements.
+/// Embedded oracles match PostgreSQL and every engine satisfies shared judgements.
 #[test]
 fn live_known_entry_acceptance() {
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL for PostgreSQL 18");
@@ -14,9 +14,9 @@ fn live_known_entry_acceptance() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     omitted_table_seed_is_skipped(root, &database_url, &openfga_url)
         .expect("omitted replica table observations");
-    let measurements =
-        observe_suite(root, &database_url, &openfga_url).expect("live three-engine observations");
-    assert_eq!(measurements.acceptances.len(), 27);
+    let measurements = observe_suite(root, &database_url, &openfga_url)
+        .expect("live observations of every engine");
+    assert_eq!(measurements.acceptances.len(), 28);
     assert!(measurements.errors.is_empty(), "{:?}", measurements.errors);
     recorded_fixtures_hold_each_case(root, &measurements).expect("recorded fixtures");
     removing_each_entry_reports_exactly_that_divergence(&measurements)
@@ -51,7 +51,7 @@ fn generated_failure_replays(
         )?;
     }
     let replayed = observe_suite(directory.path(), database_url, openfga_url)?;
-    assert_eq!(replayed.acceptances.len(), 28);
+    assert_eq!(replayed.acceptances.len(), 29);
     assert_ne!(replayed.errors, Vec::<String>::new());
     assert!(
         replayed
@@ -75,7 +75,7 @@ fn recorded_fixtures_hold_each_case(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir_in(root.join("target"))?;
     let out = directory.path().join("fixtures");
-    assert_eq!(record(measurements, &out)?, 26);
+    assert_eq!(record(measurements, &out)?, 27);
     assert!(!out.join("connetto_deployment").exists());
     for fixture in fixtures() {
         let fixture = fixture?;
@@ -141,7 +141,7 @@ fn removing_each_entry_reports_exactly_that_divergence(
             .iter()
             .find(|acceptance| acceptance.case == fixture.case.name)
             .expect("measured case");
-        for engine in [Engine::Sqlite, Engine::Openfga] {
+        for engine in [Engine::Sqlite, Engine::Openfga, Engine::Rlsish] {
             let answers: Vec<_> = measurements
                 .observations
                 .iter()
@@ -153,12 +153,14 @@ fn removing_each_entry_reports_exactly_that_divergence(
                     answer: match engine {
                         Engine::Sqlite => observation.sqlite.clone(),
                         Engine::Openfga => observation.openfga.clone(),
+                        Engine::Rlsish => observation.rlsish.clone(),
                     },
                 })
                 .collect();
             let refusal = match engine {
                 Engine::Sqlite => acceptance.sqlite.as_deref(),
                 Engine::Openfga => acceptance.openfga.as_deref(),
+                Engine::Rlsish => acceptance.rlsish.as_deref(),
             };
             let original = fixture.known.clone();
             let count = fixture.known.engine(engine).row.len();
@@ -166,6 +168,7 @@ fn removing_each_entry_reports_exactly_that_divergence(
                 let known = match engine {
                     Engine::Sqlite => &mut fixture.known.sqlite,
                     Engine::Openfga => &mut fixture.known.openfga,
+                    Engine::Rlsish => &mut fixture.known.rlsish,
                 };
                 known.row.remove(index);
                 assert_eq!(fixture.judge(engine, refusal, &answers).len(), 1);
@@ -174,6 +177,7 @@ fn removing_each_entry_reports_exactly_that_divergence(
             let known = match engine {
                 Engine::Sqlite => &mut fixture.known.sqlite,
                 Engine::Openfga => &mut fixture.known.openfga,
+                Engine::Rlsish => &mut fixture.known.rlsish,
             };
             if known.refusal.take().is_some() {
                 assert_eq!(fixture.judge(engine, refusal, &answers).len(), 1);
@@ -294,6 +298,7 @@ fn fixture_edge_cases(root: &Path, database_url: &str, openfga_url: &str) -> any
                 if read {
                     assert_eq!(observation.postgres, observation.sqlite);
                     assert_eq!(observation.postgres, observation.openfga);
+                    assert_eq!(observation.postgres, observation.rlsish);
                 } else {
                     assert_eq!(observation.postgres, Answer::Rejected("42501".into()));
                 }

@@ -45,15 +45,17 @@ pub struct Observation {
     pub postgres: Answer,
     pub sqlite: Answer,
     pub openfga: Answer,
+    pub rlsish: Answer,
 }
 
-/// Each translator's verdict on a case's schema, `None` when it accepts and the refusal
+/// Each engine's verdict on a case's schema, `None` when it accepts and the refusal
 /// otherwise.
 #[derive(Debug, Serialize)]
 pub struct Acceptance {
     pub case: String,
     pub sqlite: Option<String>,
     pub openfga: Option<String>,
+    pub rlsish: Option<String>,
 }
 
 /// Every live measurement of a suite.

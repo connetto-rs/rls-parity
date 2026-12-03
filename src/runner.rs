@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use rls2fga::parity::Database;
+use rlsish::parity::{Contradiction, Replay};
 use serde_json::Value;
 use sql_traits::parity::{
     Case, Engine, Fixture, Recorded, RecordedAnswer, Shape, Table, Write, fixtures, identifier,
@@ -57,7 +58,7 @@ pub fn read_known(path: &Path) -> std::result::Result<KnownList, RunError> {
     })
 }
 
-/// Collect live three-engine observations independently of the known list.
+/// Collect live observations of every engine independently of the known list.
 ///
 /// # Errors
 /// Returns the case path and cause for invalid fixtures or engine setup failures.
@@ -188,6 +189,12 @@ fn measure_fixture(
         &mut database,
         openfga_url,
     ))?;
+    let rlsish = rlsish::parity::replay(
+        case,
+        &deployment,
+        live.answer.iter().map(rlsish::parity::Probe::from),
+        database.connection(),
+    )?;
     database.cleanup()?;
     fixture.recorded = live;
     for discrepancy in fixture
@@ -198,20 +205,26 @@ fn measure_fixture(
             openfga.refusal.as_deref(),
             &openfga.answers,
         ))
+        .chain(fixture.judge(Engine::Rlsish, rlsish.refusal.as_deref(), &rlsish.answers))
     {
         measurements.errors.push(discrepancy.to_string());
     }
+    measurements
+        .errors
+        .extend(contradictions(&fixture.case.name, &rlsish));
     let acceptance = Acceptance {
         case: fixture.case.name.clone(),
         sqlite: replay.refusal,
         openfga: openfga.refusal,
+        rlsish: rlsish.refusal,
     };
-    for ((recorded, sqlite), openfga) in fixture
+    for (((recorded, sqlite), openfga), rlsish) in fixture
         .recorded
         .answer
         .into_iter()
         .zip(replay.answers)
         .zip(openfga.answers)
+        .zip(rlsish.answers)
     {
         measurements.observations.push(Observation {
             case: fixture.case.name.clone(),
@@ -221,10 +234,30 @@ fn measure_fixture(
             postgres: recorded.postgres,
             sqlite: sqlite.answer,
             openfga: openfga.answer,
+            rlsish: rlsish.answer,
         });
     }
     measurements.acceptances.push(acceptance);
     Ok(())
+}
+
+/// Describe every probe rlsish settles otherwise than its residual SQL answers on PostgreSQL.
+fn contradictions<'replay>(
+    case: &'replay str,
+    replay: &'replay Replay,
+) -> impl Iterator<Item = String> + 'replay {
+    replay.contradictions.iter().map(move |contradiction| {
+        let Contradiction {
+            probe,
+            local,
+            residual,
+        } = contradiction;
+        format!(
+            "{case}: rlsish settles {local:?} where its residual answers {residual:?} on \
+             PostgreSQL, for {} on {} by `{}`",
+            probe.caller, probe.row, probe.statement
+        )
+    })
 }
 
 /// Measure each caller's statements against the live PostgreSQL oracle.
@@ -369,5 +402,40 @@ mod tests {
             visibility(&Err(anyhow::anyhow!("denied")), "1"),
             Answer::Error("denied".into())
         );
+    }
+
+    /// Every contradiction rlsish reports becomes a failure naming its case, probe and both
+    /// answers.
+    #[test]
+    fn contradictions_are_failures() {
+        let probe = rlsish::parity::Probe {
+            caller: "alice".into(),
+            row: "docs:1".into(),
+            statement: "SELECT id FROM docs".into(),
+        };
+        let mut replay = Replay {
+            refusal: None,
+            answers: Vec::new(),
+            settled: 1,
+            contradictions: Vec::new(),
+        };
+        assert_eq!(contradictions("fixture", &replay).count(), 0);
+        replay.contradictions.push(Contradiction {
+            probe,
+            local: rlsish::Answer::Allowed,
+            residual: rlsish::Answer::Raised("42501".into()),
+        });
+        let failures: Vec<_> = contradictions("fixture", &replay).collect();
+        assert_eq!(failures.len(), 1);
+        for witness in [
+            "fixture",
+            "alice",
+            "docs:1",
+            "`SELECT id FROM docs`",
+            "Allowed",
+            "Raised(\"42501\")",
+        ] {
+            assert!(failures[0].contains(witness), "{}", failures[0]);
+        }
     }
 }

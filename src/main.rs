@@ -95,7 +95,7 @@ fn report(
     ensure!(errors.is_empty(), "{} parity failures", errors.len());
     writeln!(
         stdout,
-        "Compared {} schemas and {} caller-row statements across three engines",
+        "Compared {} schemas and {} caller-row statements across four engines",
         measurements.acceptances.len(),
         measurements.observations.len()
     )?;
@@ -152,6 +152,7 @@ mod tests {
                 postgres: Answer::Visible,
                 sqlite: Answer::Hidden,
                 openfga: Answer::Visible,
+                rlsish: Answer::Visible,
             }],
             errors: vec!["fixture differs for alice on docs:1".into()],
         };
