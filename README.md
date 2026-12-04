@@ -10,7 +10,7 @@ Compare live PostgreSQL answers with the SQLite replica from `pg2sqlite`, the `O
 
 `cases/connetto_deployment` holds the demo's seed and callers. Its schema, deployment and replica options come from connetto, and its callers act as connetto's kind roles and declare `app.user_id`, `app.subjects` and `app.bot_list`. This case and generated cases use live PostgreSQL answers. A local case lists its known discrepancies in its own `known.toml`, in the embedded fixtures' format, and generated cases list none.
 
-Each case declares tables, callers and write probes in `callers.toml`. Reads measure each seeded row, and writes run in rolled-back transactions. SQLite runs `pg2sqlite::parity::replay`, `OpenFGA` runs `rls2fga::parity::replay` and rlsish runs `rlsish::parity::replay`, the last two sharing their PostgreSQL row source with the live oracle. rlsish also answers each probe with the residual SQL it renders, and a probe it settles locally that its residual answers otherwise fails the run.
+Each case declares tables, callers and write probes in `callers.toml`. Reads measure each seeded row, and writes run in rolled-back transactions. SQLite runs `pg2sqlite::parity::replay`, `OpenFGA` runs `rls2fga::parity::replay` and rlsish runs `rlsish::parity::replay`, the last two sharing their PostgreSQL row source with the live oracle. rlsish also answers each probe with the residual SQL it renders, and a probe it settles locally that its residual answers otherwise fails the run. `rlsish::parity::flips` then deletes each seeded row of every table its policies read, one at a time in a rolled-back transaction, and a change in what a caller sees that no read concerns fails the run.
 
 ## Run
 
