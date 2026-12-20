@@ -543,6 +543,60 @@ mod tests {
         Ok(())
     }
 
+    /// A case the cluster or PostgreSQL refuses fails naming the case and why, drops the
+    /// roles it created, and keeps a role the cluster already held.
+    #[test]
+    fn a_refused_case_names_itself_and_leaves_nothing_behind() -> Result<()> {
+        let url = std::env::var("DATABASE_URL")?;
+        let mut admin = PgConnection::establish(&url)?;
+        let process = std::process::id();
+        let taken = format!("refused_taken_{process}");
+        let created = format!("refused_created_{process}");
+        admin.batch_execute(&format!("CREATE ROLE {} NOLOGIN", identifier(&taken)))?;
+        let refusal = |schema: String, seed: &str| -> Result<String> {
+            let case = Case {
+                name: "refused".into(),
+                schema,
+                seed: seed.into(),
+                config: Config {
+                    settings: None,
+                    tables: Vec::new(),
+                    callers: Vec::new(),
+                    writes: Vec::new(),
+                },
+            };
+            let error = Database::create(&url, &case)
+                .err()
+                .context("The cluster accepted a refused case")?;
+            Ok(format!("{error:#}"))
+        };
+        let table =
+            format!("CREATE ROLE {created} NOLOGIN; CREATE TABLE t (id INTEGER PRIMARY KEY);");
+        let answers = [
+            refusal(format!("CREATE ROLE {taken} NOLOGIN;"), "SELECT 1;"),
+            refusal("CREATE TABLE (".into(), "SELECT 1;"),
+            refusal(format!("{table} SELECT no_such_function();"), "SELECT 1;"),
+            refusal(table, "INSERT INTO t VALUES ('not an integer');"),
+        ];
+        admin.batch_execute(&format!("DROP ROLE {}", identifier(&taken)))?;
+        let expected = [
+            "The cluster already holds a role refused creates",
+            "Parsing the roles refused creates",
+            "Applying the schema of refused",
+            "Applying the seed of refused",
+        ];
+        for (answer, expected) in answers.into_iter().zip(expected) {
+            let answer = answer?;
+            assert!(answer.contains(expected), "{answer}");
+        }
+        let left = pg_roles::table
+            .filter(pg_roles::rolname.eq(&created))
+            .count()
+            .get_result::<i64>(&mut admin)?;
+        assert_eq!(left, 0);
+        Ok(())
+    }
+
     /// A view key no column of the written table holds fails the write instead of naming rows.
     #[test]
     fn computed_view_key_is_an_error() -> Result<()> {
