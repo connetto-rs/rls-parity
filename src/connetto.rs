@@ -2,17 +2,27 @@
 
 use anyhow::Result;
 use connetto_demo_deployment::{POLICIES_SQL, READER_ROLE, ROLES_SQL, SCHEMA_SQL};
-use connetto_translate::{KindRoles, TextIds, UnsetSettings};
+use connetto_translate::{KindRoles, UnsetSettings};
 use pg2sqlite::prelude::Pg2SqliteOptions;
 use sql_traits::prelude::Deployment;
 
-/// The demo's catalog as connetto's server reads it: the schema with the bot registry
-/// connetto appends, the roles, the policies, and the cap policies connetto adds, each
-/// document ending in its own `;`.
+/// The demo's catalog as connetto's server reads it: connetto-schema's core, the schema
+/// with the bot registry connetto appends, the roles the core does not create, the
+/// policies, and the cap policies connetto adds over the demo's own tables, each document
+/// ending in its own `;`.
 pub(crate) fn schema() -> Result<String> {
-    let cap = connetto_translate::cap_policies::<TextIds>(SCHEMA_SQL, POLICIES_SQL)?;
-    let registry = connetto_translate::with_registry::<TextIds>(SCHEMA_SQL);
-    Ok([registry.as_str(), ROLES_SQL, POLICIES_SQL, cap.as_str()].join("\n"))
+    let core = connetto_schema::SQL.trim_end();
+    let cap = connetto_translate::cap_policies(SCHEMA_SQL, POLICIES_SQL)?;
+    let registry = connetto_translate::with_registry(SCHEMA_SQL);
+    let roles = connetto_translate::roles_beside(core, ROLES_SQL)?;
+    Ok([
+        core,
+        registry.as_str(),
+        roles.as_str(),
+        POLICIES_SQL,
+        cap.as_str(),
+    ]
+    .join("\n"))
 }
 
 /// The deployment connetto gives both translators, logging in as the reader role and

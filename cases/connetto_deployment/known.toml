@@ -253,55 +253,55 @@ finding = "5, the replica leaves off a table the role cannot read, and every wri
 [[sqlite.row]]
 caller = "bot_reader"
 row = "photos:30000000-0000-4000-8000-000000000003"
-statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'alice', 'red')'''
+statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id", "team_namespace_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'f7d8be13-2a72-5104-bd02-7a5964737a91', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')'''
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"
 
 [[sqlite.row]]
 caller = "bot_writer"
 row = "photos:30000000-0000-4000-8000-000000000003"
-statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'alice', 'red')'''
+statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id", "team_namespace_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'f7d8be13-2a72-5104-bd02-7a5964737a91', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')'''
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"
 
 [[sqlite.row]]
 caller = "bot_editor"
 row = "photos:30000000-0000-4000-8000-000000000003"
-statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'alice', 'red')'''
+statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id", "team_namespace_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'f7d8be13-2a72-5104-bd02-7a5964737a91', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')'''
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"
 
 [[sqlite.row]]
 caller = "bot_unlisted"
 row = "photos:30000000-0000-4000-8000-000000000003"
-statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'alice', 'red')'''
+statement = '''INSERT INTO "photos" ("content_id", "id", "order_id", "owner_id", "team_id", "team_namespace_id") VALUES ('\x03', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001', 'f7d8be13-2a72-5104-bd02-7a5964737a91', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')'''
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"
 
 [[sqlite.row]]
 caller = "bot_reader"
 row = "team_notes:40000000-0000-4000-8000-000000000002"
-statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id") VALUES ('alice', 'retro', '40000000-0000-4000-8000-000000000002', 'red')"""
+statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id", "team_namespace_id") VALUES ('f7d8be13-2a72-5104-bd02-7a5964737a91', 'retro', '40000000-0000-4000-8000-000000000002', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')"""
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"
 
 [[sqlite.row]]
 caller = "bot_writer"
 row = "team_notes:40000000-0000-4000-8000-000000000002"
-statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id") VALUES ('alice', 'retro', '40000000-0000-4000-8000-000000000002', 'red')"""
+statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id", "team_namespace_id") VALUES ('f7d8be13-2a72-5104-bd02-7a5964737a91', 'retro', '40000000-0000-4000-8000-000000000002', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')"""
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"
 
 [[sqlite.row]]
 caller = "bot_editor"
 row = "team_notes:40000000-0000-4000-8000-000000000002"
-statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id") VALUES ('alice', 'retro', '40000000-0000-4000-8000-000000000002', 'red')"""
+statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id", "team_namespace_id") VALUES ('f7d8be13-2a72-5104-bd02-7a5964737a91', 'retro', '40000000-0000-4000-8000-000000000002', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')"""
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"
 
 [[sqlite.row]]
 caller = "bot_unlisted"
 row = "team_notes:40000000-0000-4000-8000-000000000002"
-statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id") VALUES ('alice', 'retro', '40000000-0000-4000-8000-000000000002', 'red')"""
+statement = """INSERT INTO "team_notes" ("author_id", "body", "id", "team_id", "team_namespace_id") VALUES ('f7d8be13-2a72-5104-bd02-7a5964737a91', 'retro', '40000000-0000-4000-8000-000000000002', '745d1e10-c4b6-5224-a422-e8137310683a', 'd9ae5e24-28b3-5372-b814-8350bea1672a')"""
 direction = "different_denial"
 finding = "5, the replica leaves off a table the role cannot read, and every write to it"

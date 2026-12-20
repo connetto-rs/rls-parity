@@ -12,11 +12,9 @@ fn main() -> Result<()> {
     let known = read_known(Path::new("known.toml"))?;
     let database_url = env::var("DATABASE_URL")
         .context("Set DATABASE_URL to a dedicated PostgreSQL 18 cluster")?;
-    let openfga_url = env::var("OPENFGA_URL")
-        .context("Set OPENFGA_URL to the OpenFGA v1.11.6 gRPC endpoint on port 8081")?;
     match command {
         Command::Compare => {
-            let measurements = observe_suite(Path::new("."), &database_url, &openfga_url)?;
+            let measurements = observe_suite(Path::new("."), &database_url)?;
             report(
                 &measurements,
                 std::io::stdout().lock(),
@@ -26,7 +24,7 @@ fn main() -> Result<()> {
         Command::Generate { seed, minutes } => {
             let failures = Path::new("failures");
             let budget = Duration::from_secs(minutes.saturating_mul(60));
-            let failed = generate(seed, budget, &known, &database_url, &openfga_url, failures)?;
+            let failed = generate(seed, budget, &known, &database_url, failures)?;
             ensure!(
                 failed == 0,
                 "{failed} generated cases failed, written under {}",
@@ -35,7 +33,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Record(out) => {
-            let measurements = observe_suite(Path::new("."), &database_url, &openfga_url)?;
+            let measurements = observe_suite(Path::new("."), &database_url)?;
             let written = record(&measurements, out)?;
             println!("Recorded {written} cases under {}", out.display());
             Ok(())
@@ -95,7 +93,7 @@ fn report(
     ensure!(errors.is_empty(), "{} parity failures", errors.len());
     writeln!(
         stdout,
-        "Compared {} schemas and {} caller-row statements across four engines",
+        "Compared {} schemas and {} caller-row statements across three engines",
         measurements.acceptances.len(),
         measurements.observations.len()
     )?;
@@ -151,7 +149,6 @@ mod tests {
                 statement: "SELECT id FROM docs".into(),
                 postgres: Answer::Visible,
                 sqlite: Answer::Hidden,
-                openfga: Answer::Visible,
                 rlsish: Answer::Visible,
             }],
             errors: vec!["fixture differs for alice on docs:1".into()],

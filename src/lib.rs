@@ -44,7 +44,6 @@ pub struct Observation {
     pub statement: String,
     pub postgres: Answer,
     pub sqlite: Answer,
-    pub openfga: Answer,
     pub rlsish: Answer,
 }
 
@@ -54,7 +53,6 @@ pub struct Observation {
 pub struct Acceptance {
     pub case: String,
     pub sqlite: Option<String>,
-    pub openfga: Option<String>,
     pub rlsish: Option<String>,
 }
 

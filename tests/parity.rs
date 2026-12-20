@@ -10,22 +10,19 @@ use sql_traits::parity::{Case, CaseKnown, Engine, EngineAnswer, Recorded, fixtur
 #[test]
 fn live_known_entry_acceptance() {
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL for PostgreSQL 18");
-    let openfga_url = std::env::var("OPENFGA_URL").expect("OPENFGA_URL for OpenFGA v1.11.6");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    omitted_table_seed_is_skipped(root, &database_url, &openfga_url)
-        .expect("omitted replica table observations");
-    let measurements = observe_suite(root, &database_url, &openfga_url)
-        .expect("live observations of every engine");
+    omitted_table_seed_is_skipped(root, &database_url).expect("omitted replica table observations");
+    let measurements =
+        observe_suite(root, &database_url).expect("live observations of every engine");
     assert_eq!(measurements.acceptances.len(), 28);
     assert!(measurements.errors.is_empty(), "{:?}", measurements.errors);
     recorded_fixtures_hold_each_case(root, &measurements).expect("recorded fixtures");
     removing_each_entry_reports_exactly_that_divergence(&measurements)
         .expect("shared known entries");
-    changed_recording_fails_live_run(&database_url, &openfga_url).expect("live oracle mutation");
-    fixture_edge_cases(root, &database_url, &openfga_url).expect("edge-case observations");
+    changed_recording_fails_live_run(&database_url).expect("live oracle mutation");
+    fixture_edge_cases(root, &database_url).expect("edge-case observations");
     let listed = read_known(&root.join("known.toml")).expect("known constructs");
-    generated_failure_replays(root, &database_url, &openfga_url, &listed)
-        .expect("generated observations");
+    generated_failure_replays(root, &database_url, &listed).expect("generated observations");
 }
 
 /// The first draw of seed 0 diverges with every construct generated, its written case replays
@@ -33,14 +30,13 @@ fn live_known_entry_acceptance() {
 fn generated_failure_replays(
     root: &Path,
     database_url: &str,
-    openfga_url: &str,
     known: &KnownList,
 ) -> anyhow::Result<()> {
     let one_draw = Duration::from_millis(1);
     let directory = tempfile::tempdir_in(root.join("target"))?;
     let failures = directory.path().join("failures");
     let unlisted = KnownList::default();
-    let failed = generate(0, one_draw, &unlisted, database_url, openfga_url, &failures)?;
+    let failed = generate(0, one_draw, &unlisted, database_url, &failures)?;
     assert_eq!(failed, 1);
     let local = directory.path().join("cases/connetto_deployment");
     std::fs::create_dir_all(&local)?;
@@ -50,7 +46,7 @@ fn generated_failure_replays(
             local.join(file),
         )?;
     }
-    let replayed = observe_suite(directory.path(), database_url, openfga_url)?;
+    let replayed = observe_suite(directory.path(), database_url)?;
     assert_eq!(replayed.acceptances.len(), 29);
     assert_ne!(replayed.errors, Vec::<String>::new());
     assert!(
@@ -60,10 +56,7 @@ fn generated_failure_replays(
             .all(|error| error.contains("seed0-0"))
     );
     let listed = directory.path().join("listed");
-    assert_eq!(
-        generate(0, one_draw, known, database_url, openfga_url, &listed)?,
-        0
-    );
+    assert_eq!(generate(0, one_draw, known, database_url, &listed)?, 0);
     assert!(!listed.exists());
     Ok(())
 }
@@ -102,12 +95,12 @@ fn recorded_fixtures_hold_each_case(
 }
 
 /// A changed recording fails the same live measurement path as the default suite.
-fn changed_recording_fails_live_run(database_url: &str, openfga_url: &str) -> anyhow::Result<()> {
+fn changed_recording_fails_live_run(database_url: &str) -> anyhow::Result<()> {
     let mut fixture = fixtures().next().expect("embedded fixture")?;
     let name = fixture.case.name.clone();
     let expected = fixture.recorded.answer[0].clone();
     fixture.recorded.answer[0].postgres = Answer::Error("mutated recorded answer".into());
-    let measurements = observe_fixture(fixture, database_url, openfga_url)?;
+    let measurements = observe_fixture(fixture, database_url)?;
     assert_eq!(measurements.errors.len(), 1);
     let error = &measurements.errors[0];
     for witness in [
@@ -141,7 +134,7 @@ fn removing_each_entry_reports_exactly_that_divergence(
             .iter()
             .find(|acceptance| acceptance.case == fixture.case.name)
             .expect("measured case");
-        for engine in [Engine::Sqlite, Engine::Openfga, Engine::Rlsish] {
+        for engine in [Engine::Sqlite, Engine::Rlsish] {
             let answers: Vec<_> = measurements
                 .observations
                 .iter()
@@ -152,23 +145,20 @@ fn removing_each_entry_reports_exactly_that_divergence(
                     statement: observation.statement.clone(),
                     answer: match engine {
                         Engine::Sqlite => observation.sqlite.clone(),
-                        Engine::Openfga => observation.openfga.clone(),
-                        Engine::Rlsish => observation.rlsish.clone(),
+                        _ => observation.rlsish.clone(),
                     },
                 })
                 .collect();
             let refusal = match engine {
                 Engine::Sqlite => acceptance.sqlite.as_deref(),
-                Engine::Openfga => acceptance.openfga.as_deref(),
-                Engine::Rlsish => acceptance.rlsish.as_deref(),
+                _ => acceptance.rlsish.as_deref(),
             };
             let original = fixture.known.clone();
             let count = fixture.known.engine(engine).row.len();
             for index in 0..count {
                 let known = match engine {
                     Engine::Sqlite => &mut fixture.known.sqlite,
-                    Engine::Openfga => &mut fixture.known.openfga,
-                    Engine::Rlsish => &mut fixture.known.rlsish,
+                    _ => &mut fixture.known.rlsish,
                 };
                 known.row.remove(index);
                 assert_eq!(fixture.judge(engine, refusal, &answers).len(), 1);
@@ -176,8 +166,7 @@ fn removing_each_entry_reports_exactly_that_divergence(
             }
             let known = match engine {
                 Engine::Sqlite => &mut fixture.known.sqlite,
-                Engine::Openfga => &mut fixture.known.openfga,
-                Engine::Rlsish => &mut fixture.known.rlsish,
+                _ => &mut fixture.known.rlsish,
             };
             if known.refusal.take().is_some() {
                 assert_eq!(fixture.judge(engine, refusal, &answers).len(), 1);
@@ -204,10 +193,10 @@ fn embedded_case(name: &str) -> anyhow::Result<Case> {
 fn invalid_suite_inputs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
     let directory = tempfile::tempdir_in(&root).expect("isolated fixture directory");
-    let error = observe_cases(directory.path(), "", "").expect_err("empty suite");
+    let error = observe_cases(directory.path(), "").expect_err("empty suite");
     assert!(error.to_string().contains("No case directories"));
     let missing = directory.path().join("missing");
-    let error = observe_cases(&missing, "", "").expect_err("missing suite");
+    let error = observe_cases(&missing, "").expect_err("missing suite");
     assert!(error.to_string().contains(&missing.display().to_string()));
     let error = read_known(&missing).expect_err("missing known list");
     assert!(error.to_string().contains(&missing.display().to_string()));
@@ -219,7 +208,7 @@ fn invalid_suite_inputs() {
             .to_string()
             .contains(&known_path.display().to_string())
     );
-    let error = observe_cases(directory.path(), "", "").expect_err("invalid case directory");
+    let error = observe_cases(directory.path(), "").expect_err("invalid case directory");
     assert!(
         error
             .to_string()
@@ -241,20 +230,20 @@ fn invalid_suite_inputs() {
     }
     let case_known = case.join("known.toml");
     std::fs::write(&case_known, "sqlite = false").expect("malformed case known list");
-    let error = observe_cases(cases.path(), "", "").expect_err("malformed case known list");
+    let error = observe_cases(cases.path(), "").expect_err("malformed case known list");
     assert!(
         format!("{:#}", anyhow::Error::from(error)).contains(&case_known.display().to_string())
     );
     std::fs::remove_file(&case_known).expect("malformed case known list removed");
     std::fs::create_dir(&case_known).expect("unreadable case known list");
-    let error = observe_cases(cases.path(), "", "").expect_err("unreadable case known list");
+    let error = observe_cases(cases.path(), "").expect_err("unreadable case known list");
     assert!(
         format!("{:#}", anyhow::Error::from(error)).contains(&case_known.display().to_string())
     );
 }
 
 /// String keys, missing row identity and undeclared roles retain distinct outcomes.
-fn fixture_edge_cases(root: &Path, database_url: &str, openfga_url: &str) -> anyhow::Result<()> {
+fn fixture_edge_cases(root: &Path, database_url: &str) -> anyhow::Result<()> {
     let source = embedded_case("grant_without_update")?;
     let schema = source.schema.as_str();
     let seed = source.seed.as_str();
@@ -289,7 +278,7 @@ fn fixture_edge_cases(root: &Path, database_url: &str, openfga_url: &str) -> any
         ] {
             std::fs::write(case.join(file), content)?;
         }
-        let observations = observe_cases(directory.path(), database_url, openfga_url)?.observations;
+        let observations = observe_cases(directory.path(), database_url)?.observations;
         assert_eq!(observations.len(), 8);
         for observation in &observations {
             let read = observation.statement.starts_with("SELECT");
@@ -297,16 +286,12 @@ fn fixture_edge_cases(root: &Path, database_url: &str, openfga_url: &str) -> any
                 assert!(["docs:one", "docs:two"].contains(&observation.row.as_str()));
                 if read {
                     assert_eq!(observation.postgres, observation.sqlite);
-                    assert_eq!(observation.postgres, observation.openfga);
                     assert_eq!(observation.postgres, observation.rlsish);
                 } else {
                     assert_eq!(observation.postgres, Answer::Rejected("42501".into()));
                 }
-            } else if read && name == "missing_key" {
-                assert!(matches!(observation.openfga, Answer::Error(_)));
-            } else if read {
+            } else if read && name == "missing_role" {
                 assert!(matches!(observation.postgres, Answer::Error(_)));
-                assert!(matches!(observation.openfga, Answer::Refused(_)));
             }
         }
     }
@@ -314,11 +299,7 @@ fn fixture_edge_cases(root: &Path, database_url: &str, openfga_url: &str) -> any
 }
 
 /// A table omitted by the replica answers PostgreSQL's privilege error for every oracle row.
-fn omitted_table_seed_is_skipped(
-    root: &Path,
-    database_url: &str,
-    openfga_url: &str,
-) -> anyhow::Result<()> {
+fn omitted_table_seed_is_skipped(root: &Path, database_url: &str) -> anyhow::Result<()> {
     let directory = tempfile::tempdir_in(root.join("target"))?;
     let case = directory.path().join("insert_only_grant");
     std::fs::create_dir(&case)?;
@@ -330,7 +311,7 @@ fn omitted_table_seed_is_skipped(
     ] {
         std::fs::write(case.join(filename), contents)?;
     }
-    let observations = observe_cases(directory.path(), database_url, openfga_url)?.observations;
+    let observations = observe_cases(directory.path(), database_url)?.observations;
     let reads: Vec<_> = observations
         .iter()
         .filter(|observation| observation.statement.starts_with("SELECT"))

@@ -14,17 +14,19 @@ anyhow = "1"
 # The demo deployment's documents and the options connetto translates it under.
 connetto-demo-deployment = { git = "https://github.com/connetto-rs/connetto-rs", branch = "main" }
 connetto-translate = { git = "https://github.com/connetto-rs/connetto-rs", branch = "main" }
+# The core SQL the demo deployment builds on, without the generated models.
+connetto-schema = { git = "https://github.com/connetto-rs/connetto-schema", branch = "main", default-features = false }
 diesel = { version = "2.3", features = ["postgres", "sqlite", "serde_json"] }
-libsqlite3-sys = { version = "0.38", features = ["bundled"] }
+libsqlite3-sys = { version = "0.41", features = ["bundled"] }
 pg2sqlite = { git = "https://github.com/connetto-rs/pg2sqlite", branch = "main", features = ["parity"] }
-rls2fga = { git = "https://github.com/connetto-rs/rls2fga", branch = "main", features = ["parity"] }
 rlsish = { git = "https://github.com/connetto-rs/rlsish", branch = "main", features = ["parity"] }
 sql-traits = { git = "https://github.com/connetto-rs/sql-traits", branch = "main", features = ["parity-fixtures"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sqlparser = "0.64"
 toml = "0.9"
-tokio = { version = "1", default-features = false, features = ["rt", "net", "time"] }
 thiserror = "2"
+url = "2"
 proptest = "1"
 tempfile = "3"
 
@@ -34,14 +36,14 @@ anyhow = "1"
 
 [patch.crates-io]
 sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main" }
-# pg2sqlite runs its SQL helpers as table-valued functions, which are on diesel#5395
-# and their run-time declaration on diesel#5396, stacked on it. pg2sqlite takes
-# `diesel-dynamic-schema` from that branch, so `diesel` follows it to stay one crate.
-diesel = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-valued-functions-dynamic" }
+# pg2sqlite patches diesel to this branch and takes `diesel-dynamic-schema` from it,
+# so `diesel` follows it to stay one crate.
+diesel = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-function-registration" }
 # Follows diesel's patch, so the `SqlState` pg2sqlite reports a refusal with is the
 # type diesel reports a PostgreSQL error's code as.
-sqlstate = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-valued-functions-dynamic" }
-# `rls2fga` main needs `sql-values` 0.6, which is not yet on crates.io.
+sqlstate = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-function-registration" }
+# pg2sqlite and sqlparser-expr-eval main build against `sql-values` 0.9, which is
+# absent from its crates.io releases.
 sql-values = { git = "https://github.com/connetto-rs/sql-values", branch = "main" }
 
 [workspace.lints.rust]

@@ -698,15 +698,14 @@ fn check(
     draft: &Draft,
     disabled: &BTreeSet<Construct>,
     database_url: &str,
-    openfga_url: &str,
 ) -> Result<(), TestCaseError> {
     let fail = |error: anyhow::Error| TestCaseError::fail(format!("{error:#}"));
     let directory = tempfile::tempdir().map_err(|error| fail(error.into()))?;
     draft
         .write(&directory.path().join("generated"), disabled)
         .map_err(fail)?;
-    let measurements = observe_cases(directory.path(), database_url, openfga_url)
-        .map_err(|error| fail(error.into()))?;
+    let measurements =
+        observe_cases(directory.path(), database_url).map_err(|error| fail(error.into()))?;
     let errors = measurements.errors;
     if errors.is_empty() {
         Ok(())
@@ -725,7 +724,6 @@ pub fn generate(
     budget: Duration,
     known: &KnownList,
     database_url: &str,
-    openfga_url: &str,
     failures: &Path,
 ) -> Result<usize> {
     let disabled: BTreeSet<Construct> = known
@@ -758,9 +756,7 @@ pub fn generate(
         let tree = strategy
             .new_tree(&mut runner)
             .map_err(|reason| anyhow!("Cannot draw a case: {reason}"))?;
-        match runner.run_one(tree, |draft| {
-            check(&draft, &disabled, database_url, openfga_url)
-        }) {
+        match runner.run_one(tree, |draft| check(&draft, &disabled, database_url)) {
             Ok(_) => {}
             Err(TestError::Fail(reason, draft)) => {
                 let directory = failures.join(format!("seed{seed}-{iteration}"));
