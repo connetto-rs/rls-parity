@@ -199,7 +199,7 @@ dependencies = [
 [[package]]
 name = "connetto-core"
 version = "0.0.0"
-source = "git+https://github.com/connetto-rs/connetto-rs?branch=main#91de3695422f599230427337d6fc85540aee4149"
+source = "git+https://github.com/connetto-rs/connetto-rs?branch=main#da3fc4b161fe6dfc24f3c318b62069daec7900d3"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -217,7 +217,7 @@ dependencies = [
 [[package]]
 name = "connetto-demo-deployment"
 version = "0.0.0"
-source = "git+https://github.com/connetto-rs/connetto-rs?branch=main#91de3695422f599230427337d6fc85540aee4149"
+source = "git+https://github.com/connetto-rs/connetto-rs?branch=main#da3fc4b161fe6dfc24f3c318b62069daec7900d3"
 
 [[package]]
 name = "connetto-schema"
@@ -227,7 +227,7 @@ source = "git+https://github.com/connetto-rs/connetto-schema?branch=main#e54153d
 [[package]]
 name = "connetto-translate"
 version = "0.0.0"
-source = "git+https://github.com/connetto-rs/connetto-rs?branch=main#91de3695422f599230427337d6fc85540aee4149"
+source = "git+https://github.com/connetto-rs/connetto-rs?branch=main#da3fc4b161fe6dfc24f3c318b62069daec7900d3"
 dependencies = [
  "connetto-core",
  "diesel",
@@ -819,9 +819,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libm"
@@ -1220,7 +1220,7 @@ dependencies = [
 [[package]]
 name = "rlsish"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rlsish?branch=main#2806460c98a81d1446133ab8357faa22315cc16d"
+source = "git+https://github.com/connetto-rs/rlsish?branch=main#ae984dfa63d93483a3f5816d469fb149268e4a76"
 dependencies = [
  "diesel",
  "serde_json",
@@ -1425,7 +1425,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 [[package]]
 name = "sql-predicate-vm"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-predicate-vm?branch=main#dce7d7293c5b47413a72104afdf3ec69b892a291"
+source = "git+https://github.com/connetto-rs/sql-predicate-vm?rev=9ed5841#9ed5841cec050d324222909b3c95a9e7a483a0d8"
 dependencies = [
  "bigdecimal",
  "chrono",
