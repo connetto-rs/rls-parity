@@ -68,9 +68,37 @@ struct JsonbRow {
 /// A fresh PostgreSQL 18 database holding one case's roles, schema and seed, dropped with
 /// its roles on [`Database::cleanup`] or on drop.
 pub(crate) struct Database {
-    admin: PgConnection,
     connection: PgConnection,
-    cleanup: Vec<String>,
+    cleanup: Cleanup,
+}
+
+/// The statements dropping a case's database and roles, run on the admin connection by
+/// [`Cleanup::run`] or on drop.
+struct Cleanup {
+    admin: PgConnection,
+    statements: Vec<String>,
+}
+
+impl Cleanup {
+    /// Run the remaining drops in order.
+    ///
+    /// # Errors
+    /// Returns the database's error when a drop fails, leaving the rest to the next call.
+    fn run(&mut self) -> Result<()> {
+        while let Some(statement) = self.statements.first() {
+            self.admin.batch_execute(statement)?;
+            self.statements.remove(0);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if let Err(error) = self.run() {
+            let _ = writeln!(std::io::stderr(), "Database cleanup failed {error:#}");
+        }
+    }
 }
 
 impl Database {
@@ -87,10 +115,9 @@ impl Database {
             .append_pair("connect_timeout", "10");
         let mut admin = PgConnection::establish(database_url.as_str())?;
         admin.batch_execute("SET statement_timeout = '30s'; SET lock_timeout = '5s'")?;
-        postgres_18(
-            &diesel::select(current_setting("server_version_num"))
-                .get_result::<String>(&mut admin)?,
-        )?;
+        let version = diesel::select(current_setting("server_version_num"))
+            .get_result::<String>(&mut admin)?;
+        postgres_18(&version)?;
         let mut roles = Vec::new();
         for statement in Parser::parse_sql(&PostgreSqlDialect {}, &case.schema)
             .with_context(|| format!("Parsing the roles {} creates", case.name))?
@@ -117,26 +144,19 @@ impl Database {
             .map_or(0, |elapsed| elapsed.as_nanos());
         let name = format!("rlspar_{}_{nonce}", std::process::id());
         admin.batch_execute(&format!("CREATE DATABASE {}", identifier(&name)))?;
-        database_url.set_path(&format!("/{name}"));
-        let connection = match PgConnection::establish(database_url.as_str()) {
-            Ok(connection) => connection,
-            Err(error) => {
-                admin
-                    .batch_execute(&format!("DROP DATABASE {} WITH (FORCE)", identifier(&name)))?;
-                return Err(error.into());
-            }
-        };
-        let mut cleanup = vec![format!(
+        let mut statements = vec![format!(
             "DROP DATABASE IF EXISTS {} WITH (FORCE)",
             identifier(&name)
         )];
-        cleanup.extend(
+        statements.extend(
             roles
                 .iter()
                 .map(|role| format!("DROP ROLE IF EXISTS {}", identifier(role))),
         );
+        let cleanup = Cleanup { admin, statements };
+        database_url.set_path(&format!("/{name}"));
+        let connection = PgConnection::establish(database_url.as_str())?;
         let mut database = Self {
-            admin,
             connection,
             cleanup,
         };
@@ -181,19 +201,7 @@ impl Database {
     /// # Errors
     /// Returns the database's error when a drop fails, leaving the rest to the next call.
     pub(crate) fn cleanup(&mut self) -> Result<()> {
-        while let Some(statement) = self.cleanup.first() {
-            self.admin.batch_execute(statement)?;
-            self.cleanup.remove(0);
-        }
-        Ok(())
-    }
-}
-
-impl Drop for Database {
-    fn drop(&mut self) {
-        if let Err(error) = self.cleanup() {
-            let _ = writeln!(std::io::stderr(), "Database cleanup failed {error:#}");
-        }
+        self.cleanup.run()
     }
 }
 
