@@ -11,7 +11,7 @@ columns = ["order_id", "line_no", "owner_id", "quantity"]
 [[tables]]
 name = "photos"
 key = ["id"]
-columns = ["id", "order_id", "owner_id", "team_id"]
+columns = ["id", "order_id", "owner_id", "team_namespace_id", "team_id"]
 
 [[tables]]
 name = "products"
@@ -19,64 +19,60 @@ key = ["id"]
 columns = ["id", "name", "price_cents"]
 
 [[tables]]
-name = "teams"
-key = ["id"]
-columns = ["id"]
-
-[[tables]]
-name = "team_members"
-key = ["team_id", "member_id"]
-columns = ["team_id", "member_id"]
+name = "team_names"
+key = ["team_namespace_id", "team_id"]
+columns = ["team_namespace_id", "team_id", "name"]
 
 [[tables]]
 name = "team_notes"
 key = ["id"]
-columns = ["id", "team_id", "author_id", "body"]
+columns = ["id", "team_namespace_id", "team_id", "author_id", "body"]
 
 [[tables]]
-name = "users"
-key = ["id"]
-columns = ["id", "login_name"]
+name = "profiles"
+key = ["user_id"]
+columns = ["user_id", "login_name"]
 
 # Persons act as the authenticated kind and carry the bot-list wildcard, so the cap policies pass them through.
+# alice and carol are in the red team, bob is not.
 [[callers]]
 name = "alice"
 role = "authenticated"
-settings = { "app.user_id" = "alice", "app.subjects" = "", "app.bot_list" = "*" }
+settings = { "app.user_id" = "f7d8be13-2a72-5104-bd02-7a5964737a91", "app.subjects" = "", "app.bot_list" = "*" }
 
 [[callers]]
 name = "bob_holding_alice"
 role = "authenticated"
-settings = { "app.user_id" = "bob", "app.subjects" = "alice", "app.bot_list" = "*" }
+settings = { "app.user_id" = "515e93c6-3782-59db-96be-ad5b8cf872a5", "app.subjects" = "f7d8be13-2a72-5104-bd02-7a5964737a91", "app.bot_list" = "*" }
 
 [[callers]]
 name = "carol"
 role = "authenticated"
-settings = { "app.user_id" = "carol", "app.subjects" = "", "app.bot_list" = "*" }
+settings = { "app.user_id" = "80370ebb-d9b5-5f12-a3fb-db3631157840", "app.subjects" = "", "app.bot_list" = "*" }
 
 # Bots act for alice as the bot kind under their own lists, which allow some cap verbs and refuse the rest.
 # The demo grants the bot kind no table, so every statement they run is refused before a cap policy applies.
 [[callers]]
 name = "bot_reader"
 role = "bot"
-settings = { "app.user_id" = "alice", "app.subjects" = "", "app.bot_list" = "orders:read,order_lines:read,photos:read,products:read,teams:read,team_members:read,team_notes:read,users:read" }
+settings = { "app.user_id" = "f7d8be13-2a72-5104-bd02-7a5964737a91", "app.subjects" = "", "app.bot_list" = "orders:read,order_lines:read,photos:read,products:read,team_names:read,team_notes:read,profiles:read" }
 
 # A write's checks read other tables through their own cap_read, so write caps alone refuse every write.
 [[callers]]
 name = "bot_writer"
 role = "bot"
-settings = { "app.user_id" = "alice", "app.subjects" = "", "app.bot_list" = "orders:update,order_lines:update,photos:insert,photos:update,photos:delete,team_notes:insert" }
+settings = { "app.user_id" = "f7d8be13-2a72-5104-bd02-7a5964737a91", "app.subjects" = "", "app.bot_list" = "orders:update,order_lines:update,photos:insert,photos:update,photos:delete,team_notes:insert" }
 
 # The same write caps with the reads their WHERE clauses and checks need.
 [[callers]]
 name = "bot_editor"
 role = "bot"
-settings = { "app.user_id" = "alice", "app.subjects" = "", "app.bot_list" = "orders:read,order_lines:read,photos:read,team_members:read,orders:update,order_lines:update,photos:insert,photos:update,photos:delete,team_notes:insert" }
+settings = { "app.user_id" = "f7d8be13-2a72-5104-bd02-7a5964737a91", "app.subjects" = "", "app.bot_list" = "orders:read,order_lines:read,photos:read,orders:update,order_lines:update,photos:insert,photos:update,photos:delete,team_notes:insert" }
 
 [[callers]]
 name = "bot_unlisted"
 role = "bot"
-settings = { "app.user_id" = "alice", "app.subjects" = "", "app.bot_list" = "" }
+settings = { "app.user_id" = "f7d8be13-2a72-5104-bd02-7a5964737a91", "app.subjects" = "", "app.bot_list" = "" }
 
 [[writes]]
 table = "orders"
@@ -100,9 +96,9 @@ shape = "delete"
 [[writes]]
 table = "photos"
 shape = "insert"
-row = { id = "30000000-0000-4000-8000-000000000003", order_id = "20000000-0000-4000-8000-000000000001", owner_id = "alice", content_id = "\\x03", team_id = "red" }
+row = { id = "30000000-0000-4000-8000-000000000003", order_id = "20000000-0000-4000-8000-000000000001", owner_id = "f7d8be13-2a72-5104-bd02-7a5964737a91", content_id = "\\x03", team_namespace_id = "d9ae5e24-28b3-5372-b814-8350bea1672a", team_id = "745d1e10-c4b6-5224-a422-e8137310683a" }
 
 [[writes]]
 table = "team_notes"
 shape = "insert"
-row = { id = "40000000-0000-4000-8000-000000000002", team_id = "red", author_id = "alice", body = "retro" }
+row = { id = "40000000-0000-4000-8000-000000000002", team_namespace_id = "d9ae5e24-28b3-5372-b814-8350bea1672a", team_id = "745d1e10-c4b6-5224-a422-e8137310683a", author_id = "f7d8be13-2a72-5104-bd02-7a5964737a91", body = "retro" }

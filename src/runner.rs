@@ -2,11 +2,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::LazyLock,
 };
 
 use anyhow::{Context, Result, ensure};
-use rls2fga::parity::Database;
 use rlsish::parity::{Contradiction, Replay, Uncovered};
 use serde_json::Value;
 use sql_traits::parity::{
@@ -14,7 +12,8 @@ use sql_traits::parity::{
 };
 
 use crate::{
-    Acceptance, Answer, KnownList, Measurements, Observation, Outcome, case, connetto, postgres,
+    Acceptance, Answer, KnownList, Measurements, Observation, Outcome, case, connetto,
+    postgres::{self, Database},
     verify_recorded,
 };
 
@@ -65,7 +64,6 @@ pub fn read_known(path: &Path) -> std::result::Result<KnownList, RunError> {
 pub fn observe_cases(
     root: &Path,
     database_url: &str,
-    openfga_url: &str,
 ) -> std::result::Result<Measurements, RunError> {
     let directories = fs::read_dir(root)
         .and_then(|entries| {
@@ -91,7 +89,7 @@ pub fn observe_cases(
                     case,
                     recorded: Recorded::default(),
                 };
-                measure_fixture(fixture, false, database_url, openfga_url, &mut measurements)
+                measure_fixture(fixture, false, database_url, &mut measurements)
             })
             .map_err(|source| RunError::Case {
                 path: directory,
@@ -105,19 +103,15 @@ pub fn observe_cases(
 ///
 /// # Errors
 /// Returns the case and cause when loading or measuring fails.
-pub fn observe_suite(root: &Path, database_url: &str, openfga_url: &str) -> Result<Measurements> {
+pub fn observe_suite(root: &Path, database_url: &str) -> Result<Measurements> {
     let mut measurements = Measurements::default();
     for fixture in fixtures() {
-        measurements.extend(observe_fixture(fixture?, database_url, openfga_url)?);
+        measurements.extend(observe_fixture(fixture?, database_url)?);
     }
-    measurements.extend(observe_cases(
-        &root.join("cases"),
-        database_url,
-        openfga_url,
-    )?);
+    measurements.extend(observe_cases(&root.join("cases"), database_url)?);
     let failures = root.join("failures");
     if failures.exists() {
-        measurements.extend(observe_cases(&failures, database_url, openfga_url)?);
+        measurements.extend(observe_cases(&failures, database_url)?);
     }
     Ok(measurements)
 }
@@ -126,13 +120,9 @@ pub fn observe_suite(root: &Path, database_url: &str, openfga_url: &str) -> Resu
 ///
 /// # Errors
 /// Returns the cause when engine setup or measurement fails.
-pub fn observe_fixture(
-    fixture: Fixture,
-    database_url: &str,
-    openfga_url: &str,
-) -> Result<Measurements> {
+pub fn observe_fixture(fixture: Fixture, database_url: &str) -> Result<Measurements> {
     let mut measurements = Measurements::default();
-    measure_fixture(fixture, true, database_url, openfga_url, &mut measurements)?;
+    measure_fixture(fixture, true, database_url, &mut measurements)?;
     Ok(measurements)
 }
 
@@ -141,14 +131,8 @@ fn measure_fixture(
     mut fixture: Fixture,
     has_recording: bool,
     database_url: &str,
-    openfga_url: &str,
     measurements: &mut Measurements,
 ) -> Result<()> {
-    static RUNTIME: LazyLock<std::io::Result<tokio::runtime::Runtime>> = LazyLock::new(|| {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-    });
     let case = &fixture.case;
     let mut database =
         Database::create(database_url, case).with_context(|| format!("Creating {}", case.name))?;
@@ -179,16 +163,6 @@ fn measure_fixture(
     } else {
         case.config.deployment()?
     };
-    let runtime = RUNTIME
-        .as_ref()
-        .map_err(|error| anyhow::anyhow!("Creating the replay runtime failed {error}"))?;
-    let openfga = runtime.block_on(rls2fga::parity::replay(
-        case,
-        &deployment,
-        live.answer.iter().map(rls2fga::parity::Probe::from),
-        &mut database,
-        openfga_url,
-    ))?;
     let rlsish = rlsish::parity::replay(
         case,
         &deployment,
@@ -202,11 +176,6 @@ fn measure_fixture(
     for discrepancy in fixture
         .judge(Engine::Sqlite, replay.refusal.as_deref(), &replay.answers)
         .into_iter()
-        .chain(fixture.judge(
-            Engine::Openfga,
-            openfga.refusal.as_deref(),
-            &openfga.answers,
-        ))
         .chain(fixture.judge(Engine::Rlsish, rlsish.refusal.as_deref(), &rlsish.answers))
     {
         measurements.errors.push(discrepancy.to_string());
@@ -220,15 +189,13 @@ fn measure_fixture(
     let acceptance = Acceptance {
         case: fixture.case.name.clone(),
         sqlite: replay.refusal,
-        openfga: openfga.refusal,
         rlsish: rlsish.refusal,
     };
-    for (((recorded, sqlite), openfga), rlsish) in fixture
+    for ((recorded, sqlite), rlsish) in fixture
         .recorded
         .answer
         .into_iter()
         .zip(replay.answers)
-        .zip(openfga.answers)
         .zip(rlsish.answers)
     {
         measurements.observations.push(Observation {
@@ -238,7 +205,6 @@ fn measure_fixture(
             statement: recorded.statement,
             postgres: recorded.postgres,
             sqlite: sqlite.answer,
-            openfga: openfga.answer,
             rlsish: rlsish.answer,
         });
     }
@@ -441,6 +407,8 @@ mod tests {
             refusal: None,
             answers: Vec::new(),
             settled: 1,
+            compiled: 0,
+            fallback: 0,
             contradictions: Vec::new(),
         };
         assert_eq!(contradictions("fixture", &replay).count(), 0);

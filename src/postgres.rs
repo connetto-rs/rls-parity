@@ -1,14 +1,20 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write as _,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use diesel::{
     connection::SimpleConnection,
     prelude::*,
     result::Error as DieselError,
-    sql_types::{Bool, Nullable, Oid, Text},
+    sql_types::{Bool, Jsonb, Nullable, Oid, Text},
 };
 use serde::Deserialize;
-use sql_traits::parity::{Caller, Table, identifier, text_of};
+use serde_json::Value;
+use sql_traits::parity::{Caller, Case, Table, identifier, text_of};
+use sqlparser::{ast::Statement, dialect::PostgreSqlDialect, parser::Parser};
 
 use crate::Outcome;
 
@@ -44,7 +50,161 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    pg_catalog.pg_roles (rolname) {
+        rolname -> Text,
+    }
+}
+
 diesel::allow_tables_to_appear_in_same_query!(pg_class, pg_namespace, pg_rewrite, pg_depend);
+
+/// One row as `to_jsonb` prints it.
+#[derive(QueryableByName)]
+struct JsonbRow {
+    #[diesel(sql_type = Jsonb)]
+    row: Value,
+}
+
+/// A fresh PostgreSQL 18 database holding one case's roles, schema and seed, dropped with
+/// its roles on [`Database::cleanup`] or on drop.
+pub(crate) struct Database {
+    admin: PgConnection,
+    connection: PgConnection,
+    cleanup: Vec<String>,
+}
+
+impl Database {
+    /// Create a database of its own on the cluster `url` names and apply the case's schema
+    /// and seed as the table owner.
+    ///
+    /// # Errors
+    /// Returns the cause when the cluster is not PostgreSQL 18, already holds one of the
+    /// case's roles, or refuses the schema or the seed.
+    pub(crate) fn create(url: &str, case: &Case) -> Result<Self> {
+        let mut database_url = url::Url::parse(url).context("Parsing the cluster URL")?;
+        database_url
+            .query_pairs_mut()
+            .append_pair("connect_timeout", "10");
+        let mut admin = PgConnection::establish(database_url.as_str())?;
+        admin.batch_execute("SET statement_timeout = '30s'; SET lock_timeout = '5s'")?;
+        postgres_18(
+            &diesel::select(current_setting("server_version_num"))
+                .get_result::<String>(&mut admin)?,
+        )?;
+        let mut roles = Vec::new();
+        for statement in Parser::parse_sql(&PostgreSqlDialect {}, &case.schema)
+            .with_context(|| format!("Parsing the roles {} creates", case.name))?
+        {
+            if let Statement::CreateRole(role) = statement {
+                roles.extend(
+                    role.names
+                        .into_iter()
+                        .map(|name| name.to_string().trim_matches('"').to_owned()),
+                );
+            }
+        }
+        let occupied = pg_roles::table
+            .filter(pg_roles::rolname.eq_any(&roles))
+            .count()
+            .get_result::<i64>(&mut admin)?;
+        ensure!(
+            occupied == 0,
+            "The cluster already holds a role {} creates",
+            case.name
+        );
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let name = format!("rlspar_{}_{nonce}", std::process::id());
+        admin.batch_execute(&format!("CREATE DATABASE {}", identifier(&name)))?;
+        database_url.set_path(&format!("/{name}"));
+        let connection = match PgConnection::establish(database_url.as_str()) {
+            Ok(connection) => connection,
+            Err(error) => {
+                admin
+                    .batch_execute(&format!("DROP DATABASE {} WITH (FORCE)", identifier(&name)))?;
+                return Err(error.into());
+            }
+        };
+        let mut cleanup = vec![format!(
+            "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+            identifier(&name)
+        )];
+        cleanup.extend(
+            roles
+                .iter()
+                .map(|role| format!("DROP ROLE IF EXISTS {}", identifier(role))),
+        );
+        let mut database = Self {
+            admin,
+            connection,
+            cleanup,
+        };
+        database.connection.batch_execute(
+            "SET statement_timeout = '30s'; SET lock_timeout = '5s'; SET TIME ZONE 'UTC'; \
+             SET DateStyle = 'ISO, MDY'; SET bytea_output = 'hex'",
+        )?;
+        database
+            .connection
+            .batch_execute(&case.schema)
+            .with_context(|| format!("Applying the schema of {}", case.name))?;
+        database
+            .connection
+            .batch_execute(&case.seed)
+            .with_context(|| format!("Applying the seed of {}", case.name))?;
+        Ok(database)
+    }
+
+    /// The connection to the case's database, logged in as the table owner.
+    pub(crate) fn connection(&mut self) -> &mut PgConnection {
+        &mut self.connection
+    }
+
+    /// Read every row of `table`, spelled as SQL, as the owner without policy filtering.
+    ///
+    /// # Errors
+    /// Returns the database's error when the read fails.
+    pub(crate) fn rows(&mut self, table: &str) -> Result<Vec<Value>> {
+        // The case names the table at run time and the row is read whole as `to_jsonb`, which
+        // no typed schema expresses.
+        Ok(
+            diesel::sql_query(format!("SELECT to_jsonb(t) AS row FROM {table} t"))
+                .load::<JsonbRow>(&mut self.connection)?
+                .into_iter()
+                .map(|row| row.row)
+                .collect(),
+        )
+    }
+
+    /// Drop the database and the roles this case created.
+    ///
+    /// # Errors
+    /// Returns the database's error when a drop fails, leaving the rest to the next call.
+    pub(crate) fn cleanup(&mut self) -> Result<()> {
+        while let Some(statement) = self.cleanup.first() {
+            self.admin.batch_execute(statement)?;
+            self.cleanup.remove(0);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Database {
+    fn drop(&mut self) {
+        if let Err(error) = self.cleanup() {
+            let _ = writeln!(std::io::stderr(), "Database cleanup failed {error:#}");
+        }
+    }
+}
+
+/// Refuse a cluster whose `server_version_num` is not of the PostgreSQL 18 series.
+fn postgres_18(version: &str) -> Result<()> {
+    ensure!(
+        version.parse::<u32>().ok().map(|number| number / 10_000) == Some(18),
+        "The cluster's server_version_num {version} is not PostgreSQL 18"
+    );
+    Ok(())
+}
 
 #[derive(QueryableByName)]
 pub(crate) struct KeyRow {
@@ -76,6 +236,7 @@ fn changed(
 
 #[diesel::declare_sql_function]
 extern "SQL" {
+    fn current_setting(name: Text) -> Text;
     fn set_config(name: Text, value: Text, local: Bool) -> Text;
     fn to_regclass(name: Text) -> Nullable<Oid>;
 }
@@ -287,10 +448,19 @@ fn act_as(connection: &mut PgConnection, caller: &Caller) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use rls2fga::parity::Database;
-    use sql_traits::parity::{Case, Config};
+    use sql_traits::parity::Config;
 
     use super::*;
+
+    /// Only a `server_version_num` of the 18 series is a cluster the fixtures were recorded on.
+    #[test]
+    fn a_cluster_other_than_postgres_18_is_refused() {
+        assert!(postgres_18("180001").is_ok());
+        for version in ["170004", "190000", "18", "not a number"] {
+            let error = postgres_18(version).expect_err(version);
+            assert!(error.to_string().contains(version), "{error}");
+        }
+    }
 
     /// A connection holding temporary `resources` rows and two views over them, one renaming
     /// its key and one computing it.
