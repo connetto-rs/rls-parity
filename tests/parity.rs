@@ -1,5 +1,6 @@
 use std::{path::Path, time::Duration};
 
+use anyhow::Context;
 use rls_parity::{
     Answer, KnownList, Measurements, generate, observe_cases, observe_fixture, observe_suite,
     read_known, record, verify_recorded,
@@ -12,6 +13,7 @@ fn live_known_entry_acceptance() {
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL for PostgreSQL 18");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     omitted_table_seed_is_skipped(root, &database_url).expect("omitted replica table observations");
+    failed_replay_names_its_case(&database_url).expect("failed replay");
     let measurements =
         observe_suite(root, &database_url).expect("live observations of every engine");
     assert_eq!(measurements.acceptances.len(), 28);
@@ -25,7 +27,7 @@ fn live_known_entry_acceptance() {
     generated_failure_replays(root, &database_url, &listed).expect("generated observations");
 }
 
-/// The first draw of seed 0 diverges with every construct generated, its written case replays
+/// The first draw of seed 23 diverges with every construct generated, its written case replays
 /// the divergence, and the listed constructs keep the same draw from diverging.
 fn generated_failure_replays(
     root: &Path,
@@ -36,11 +38,11 @@ fn generated_failure_replays(
     let directory = tempfile::tempdir_in(root.join("target"))?;
     let failures = directory.path().join("failures");
     let unlisted = KnownList::default();
-    let failed = generate(0, one_draw, &unlisted, database_url, &failures)?;
+    let failed = generate(23, one_draw, &unlisted, database_url, &failures)?;
     assert_eq!(failed, 1);
     let local = directory.path().join("cases/connetto_deployment");
     std::fs::create_dir_all(&local)?;
-    for file in ["seed.sql", "callers.toml", "known.toml"] {
+    for file in ["seed.sql", "callers.toml"] {
         std::fs::copy(
             root.join("cases/connetto_deployment").join(file),
             local.join(file),
@@ -53,10 +55,10 @@ fn generated_failure_replays(
         replayed
             .errors
             .iter()
-            .all(|error| error.contains("seed0-0"))
+            .all(|error| error.contains("seed23-0"))
     );
     let listed = directory.path().join("listed");
-    assert_eq!(generate(0, one_draw, known, database_url, &listed)?, 0);
+    assert_eq!(generate(23, one_draw, known, database_url, &listed)?, 0);
     assert!(!listed.exists());
     Ok(())
 }
@@ -240,6 +242,27 @@ fn invalid_suite_inputs() {
     assert!(
         format!("{:#}", anyhow::Error::from(error)).contains(&case_known.display().to_string())
     );
+}
+
+/// A seed PostgreSQL runs and pg2sqlite refuses fails the run under the case's name.
+fn failed_replay_names_its_case(database_url: &str) -> anyhow::Result<()> {
+    let mut fixture = fixtures().next().context("embedded fixture")??;
+    fixture
+        .case
+        .seed
+        .push_str("\nSELECT pg_advisory_unlock_all();");
+    let name = fixture.case.name.clone();
+    let error = observe_fixture(fixture, database_url)
+        .err()
+        .context("The refused seed replayed")?;
+    let error = format!("{error:#}");
+    assert!(
+        error.contains(&format!(
+            "Replaying SQLite for {name}: Cannot translate the seed"
+        )),
+        "{error}"
+    );
+    Ok(())
 }
 
 /// String keys, missing row identity and undeclared roles retain distinct outcomes.
