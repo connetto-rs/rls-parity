@@ -5,6 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
+use pg2sqlite::postgres::Server;
 use rlsish::parity::{Contradiction, Replay, Uncovered};
 use serde_json::Value;
 use sql_traits::parity::{
@@ -135,29 +136,13 @@ fn measure_fixture(
 ) -> Result<()> {
     let case = &fixture.case;
     let mut database =
-        Database::create(database_url, case).with_context(|| format!("Creating {}", case.name))?;
+        Database::seeded(database_url, case).with_context(|| format!("Creating {}", case.name))?;
     let live = Recorded {
         answer: run_case(case, &mut database)?,
     };
     if has_recording && let Err(error) = verify_recorded(&case.name, &fixture.recorded, &live) {
         measurements.errors.push(error.to_string());
     }
-    let owner = if case.name == "connetto_deployment" {
-        connetto::replica_options()?
-    } else {
-        pg2sqlite::parity::case_options(case)?
-    };
-    let probes: Vec<_> = live
-        .answer
-        .iter()
-        .map(|answer| pg2sqlite::parity::Probe {
-            caller: &answer.caller,
-            row: &answer.row,
-            statement: &answer.statement,
-        })
-        .collect();
-    let replay = pg2sqlite::parity::replay(case, &owner, &probes)
-        .with_context(|| format!("Replaying SQLite for {}", case.name))?;
     let deployment = if case.name == "connetto_deployment" {
         connetto::deployment()?
     } else {
@@ -171,7 +156,10 @@ fn measure_fixture(
     )?;
     let flips = rlsish::parity::flips(case, &deployment, database.connection())
         .with_context(|| format!("Checking rlsish's reads against deletions in {}", case.name))?;
+    // pg2sqlite creates the case's roles itself, so the seeded database's go first.
     database.cleanup()?;
+    let replay = replay_sqlite(case, &live, database_url)
+        .with_context(|| format!("Replaying SQLite for {}", case.name))?;
     fixture.recorded = live;
     for discrepancy in fixture
         .judge(Engine::Sqlite, replay.refusal.as_deref(), &replay.answers)
@@ -210,6 +198,33 @@ fn measure_fixture(
     }
     measurements.acceptances.push(acceptance);
     Ok(())
+}
+
+/// Answer every probe of `live` on pg2sqlite's replica, translated over an empty database.
+fn replay_sqlite(
+    case: &Case,
+    live: &Recorded,
+    database_url: &str,
+) -> Result<pg2sqlite::parity::Replay> {
+    let (owner, schemas) = if case.name == "connetto_deployment" {
+        (connetto::replica_options()?, connetto::SCHEMAS)
+    } else {
+        (pg2sqlite::parity::case_options(case)?, &["public"][..])
+    };
+    let probes: Vec<_> = live
+        .answer
+        .iter()
+        .map(|answer| pg2sqlite::parity::Probe {
+            caller: &answer.caller,
+            row: &answer.row,
+            statement: &answer.statement,
+        })
+        .collect();
+    let mut database = Database::empty(database_url, case)?;
+    let mut server = Server::new(database.connection(), schemas.iter().copied());
+    let replay = pg2sqlite::parity::replay(case, &owner, &probes, &mut server)?;
+    database.cleanup()?;
+    Ok(replay)
 }
 
 /// Describe every probe rlsish settles otherwise than its residual SQL answers on PostgreSQL.

@@ -65,8 +65,8 @@ struct JsonbRow {
     row: Value,
 }
 
-/// A fresh PostgreSQL 18 database holding one case's roles, schema and seed, dropped with
-/// its roles on [`Database::cleanup`] or on drop.
+/// A PostgreSQL 18 database of one case, dropped with the roles the case's schema creates on
+/// [`Database::cleanup`] or on drop.
 pub(crate) struct Database {
     connection: PgConnection,
     cleanup: Cleanup,
@@ -102,13 +102,31 @@ impl Drop for Cleanup {
 }
 
 impl Database {
-    /// Create a database of its own on the cluster `url` names and apply the case's schema
-    /// and seed as the table owner.
+    /// Create a database holding the case's roles, schema and seed, applied as the table
+    /// owner.
     ///
     /// # Errors
-    /// Returns the cause when the cluster is not PostgreSQL 18, already holds one of the
-    /// case's roles, or refuses the schema or the seed.
-    pub(crate) fn create(url: &str, case: &Case) -> Result<Self> {
+    /// Returns the cause when [`Database::empty`] fails or PostgreSQL refuses the schema or
+    /// the seed.
+    pub(crate) fn seeded(url: &str, case: &Case) -> Result<Self> {
+        let mut database = Self::empty(url, case)?;
+        database
+            .connection
+            .batch_execute(&case.schema)
+            .with_context(|| format!("Applying the schema of {}", case.name))?;
+        database
+            .connection
+            .batch_execute(&case.seed)
+            .with_context(|| format!("Applying the seed of {}", case.name))?;
+        Ok(database)
+    }
+
+    /// Create an empty database on the cluster `url` names, for the case's schema to run on.
+    ///
+    /// # Errors
+    /// Returns the cause when the cluster is not PostgreSQL 18 or already holds one of the
+    /// case's roles.
+    pub(crate) fn empty(url: &str, case: &Case) -> Result<Self> {
         let mut database_url = url::Url::parse(url).context("Parsing the cluster URL")?;
         database_url
             .query_pairs_mut()
@@ -164,14 +182,6 @@ impl Database {
             "SET statement_timeout = '30s'; SET lock_timeout = '5s'; SET TIME ZONE 'UTC'; \
              SET DateStyle = 'ISO, MDY'; SET bytea_output = 'hex'",
         )?;
-        database
-            .connection
-            .batch_execute(&case.schema)
-            .with_context(|| format!("Applying the schema of {}", case.name))?;
-        database
-            .connection
-            .batch_execute(&case.seed)
-            .with_context(|| format!("Applying the seed of {}", case.name))?;
         Ok(database)
     }
 
@@ -538,7 +548,7 @@ mod tests {
                 writes: Vec::new(),
             },
         };
-        let mut database = Database::create(&std::env::var("DATABASE_URL")?, &case)?;
+        let mut database = Database::seeded(&std::env::var("DATABASE_URL")?, &case)?;
         let outcome = write(
             database.connection(),
             &case.config.tables[0],
@@ -573,7 +583,7 @@ mod tests {
                     writes: Vec::new(),
                 },
             };
-            let error = Database::create(&url, &case)
+            let error = Database::seeded(&url, &case)
                 .err()
                 .context("The cluster accepted a refused case")?;
             Ok(format!("{error:#}"))

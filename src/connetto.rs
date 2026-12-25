@@ -6,6 +6,9 @@ use connetto_translate::{KindRoles, UnsetSettings};
 use pg2sqlite::prelude::Pg2SqliteOptions;
 use sql_traits::prelude::Deployment;
 
+/// Kept equal to connetto-server's `DEFAULT_SCHEMAS`.
+pub(crate) const SCHEMAS: &[&str] = &["public", "authz", "authz_private", "authz_write"];
+
 /// The demo's catalog as connetto's server reads it: connetto-schema's core, the schema
 /// with the bot registry connetto appends, the roles the core does not create, the
 /// policies, and the cap policies connetto adds over the demo's own tables, each document
@@ -36,11 +39,13 @@ pub(crate) fn deployment() -> Result<Deployment> {
     )?)
 }
 
-/// The options connetto translates the replica under, before choosing its acting role.
+/// The options connetto translates the replica under, each connection answering its acting
+/// role through `connetto_acting_role`.
 pub(crate) fn replica_options() -> Result<Pg2SqliteOptions> {
     Ok(connetto_translate::query_options::<String>(
         READER_ROLE,
         KindRoles::defaults(),
         UnsetSettings::ALWAYS_BOUND,
-    )?)
+    )?
+    .with_runtime_role_function("connetto_acting_role"))
 }
