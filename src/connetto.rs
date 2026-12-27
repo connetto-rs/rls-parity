@@ -1,6 +1,7 @@
 //! connetto's demo deployment, composed and translated the way connetto does.
 
 use anyhow::Result;
+use connetto_core::schema::ACTING_ROLE_FUNCTION;
 use connetto_demo_deployment::{POLICIES_SQL, READER_ROLE, ROLES_SQL, SCHEMA_SQL};
 use connetto_translate::{KindRoles, UnsetSettings};
 use pg2sqlite::prelude::Pg2SqliteOptions;
@@ -40,12 +41,12 @@ pub(crate) fn deployment() -> Result<Deployment> {
 }
 
 /// The options connetto translates the replica under, each connection answering its acting
-/// role through `connetto_acting_role`.
+/// role through [`ACTING_ROLE_FUNCTION`].
 pub(crate) fn replica_options() -> Result<Pg2SqliteOptions> {
     Ok(connetto_translate::query_options::<String>(
         READER_ROLE,
         KindRoles::defaults(),
         UnsetSettings::ALWAYS_BOUND,
     )?
-    .with_runtime_role_function("connetto_acting_role"))
+    .with_runtime_role_function(ACTING_ROLE_FUNCTION))
 }
